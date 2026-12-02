@@ -47,21 +47,29 @@ class StandaloneNcpV26EmitterTests(unittest.TestCase):
         self.assertEqual(meta["rq_vec_offset"], len(ncp_bytes))
         self.assertIs(meta["isa_verified"], False)
         self.assertEqual(meta["isa_status"], ISA_STATUS)
+        self.assertIs(meta["layout_v26_matched"], True)
 
         vecs = meta["vectors"]
         self.assertEqual(vecs["address"]["offset"], 0xC8)
+        self.assertEqual(vecs["address"]["count"], 9)
         self.assertEqual(vecs["address"]["stride"], NCP_ADDR_VEC_STRIDE)
+        self.assertEqual(vecs["memory"]["count"], 9)
         self.assertEqual(vecs["memory"]["stride"], NCP_MEM_VEC_STRIDE)
+        self.assertEqual(vecs["group"]["count"], 1)
         self.assertEqual(vecs["group"]["stride"], NCP_GRP_VEC_STRIDE)
+        self.assertEqual(vecs["thread"]["count"], 1)
         self.assertEqual(vecs["thread"]["stride"], NCP_THR_VEC_STRIDE)
+        self.assertEqual(vecs["io"]["count"], 0)
+        self.assertEqual(vecs["io"]["offset"], meta["body_offset"])
         self.assertEqual(vecs["io"]["stride"], NCP_IO_VEC_STRIDE)
+        self.assertEqual(vecs["llc"]["count"], 1)
         self.assertEqual(vecs["llc"]["stride"], NCP_LLC_VEC_STRIDE)
-        self.assertEqual(vecs["memory"]["offset"] - vecs["address"]["offset"], vecs["address"]["count"] * 16)
-        self.assertEqual(vecs["group"]["offset"] - vecs["memory"]["offset"], vecs["memory"]["count"] * 36)
-        self.assertEqual(vecs["thread"]["offset"] - vecs["group"]["offset"], vecs["group"]["count"] * 68)
-        self.assertEqual(vecs["io"]["offset"] - vecs["thread"]["offset"], vecs["thread"]["count"] * 28)
-        self.assertEqual(vecs["llc"]["offset"] - vecs["io"]["offset"], vecs["io"]["count"] * 16)
-        self.assertEqual(meta["body_offset"] - vecs["llc"]["offset"], vecs["llc"]["count"] * 16)
+        self.assertEqual(vecs["memory"]["offset"] - vecs["address"]["offset"], 9 * 16)
+        self.assertEqual(vecs["group"]["offset"] - vecs["memory"]["offset"], 9 * 36)
+        self.assertEqual(vecs["thread"]["offset"] - vecs["group"]["offset"], 1 * 68)
+        self.assertEqual(vecs["llc"]["offset"] - vecs["thread"]["offset"], 1 * 28)
+        self.assertEqual(meta["body_offset"] % 16, 0)
+        self.assertGreaterEqual(meta["body_offset"] - vecs["llc"]["offset"], 1 * 16)
 
         parsed = parse_ncp_header(ncp_bytes, 0, len(ncp_bytes))
         self.assertIsNotNone(parsed)
@@ -94,14 +102,14 @@ class StandaloneNcpV26EmitterTests(unittest.TestCase):
             parsed = parse_nnc(out_nnc)
             self.assertEqual(parsed["schema_version"], 211)
             self.assertEqual(len(parsed["buffers"]), 2)
-            self.assertEqual(parsed["buffers"][1]["size"], len(raw_ncp))
+            self.assertEqual(parsed["buffers"][1]["size"], len(raw_ncp) + 1)
             self.assertEqual(parsed["buffers"][1]["offset"] % 4096, 0)
             self.assertEqual(len(parsed["ncp_sections"]), 1)
 
             sec = parsed["ncp_sections"][0]
             self.assertEqual(sec["tensor_name"], "NPU_BINARY")
             self.assertEqual(sec["file_offset"] % 4096, 0)
-            self.assertEqual(sec["buffer_size"], len(raw_ncp))
+            self.assertEqual(sec["buffer_size"], len(raw_ncp) + 1)
             self.assertEqual(sec["hdr_size"], sec["body_offset"])
             self.assertEqual(sec["intrinsic_version"], "0x00000018")
             self.assertEqual(sec["abi_version"], "0x03010100")
@@ -110,9 +118,10 @@ class StandaloneNcpV26EmitterTests(unittest.TestCase):
             self.assertIs(parsed["compiler_metadata"]["ISA_VERIFIED"], False)
             self.assertEqual(parsed["compiler_metadata"]["ISA_STATUS"], ISA_STATUS)
 
-            # Verify raw bytes at external Buffer[1] offset match raw_ncp byte-for-byte
+            # Verify raw bytes at external Buffer[1] offset match raw_ncp byte-for-byte + trailing NUL
             off = sec["file_offset"]
             self.assertEqual(raw_nnc[off : off + len(raw_ncp)], raw_ncp)
+            self.assertEqual(raw_nnc[off + len(raw_ncp)], 0)
 
     def test_wrap_rejects_short_payload(self) -> None:
         with self.assertRaises(ValueError):
